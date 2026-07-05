@@ -59,6 +59,7 @@ build_dependencies = [libm, girara, glib, gio, gthread, gmodule, gtk3, cairo, ma
 if host_machine.system() == 'darwin'
   gtk_mac_integration = dependency('gtk-mac-integration-gtk3')
   build_dependencies += gtk_mac_integration
+  add_project_link_arguments('-lobjc', language: 'c')
 endif
 
 # defines

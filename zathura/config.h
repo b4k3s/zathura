@@ -19,4 +19,8 @@ void config_load_default(zathura_t* zathura);
  */
 void config_load_files(zathura_t* zathura);
 
+#ifdef GDK_WINDOWING_QUARTZ
+void zathura_apply_hide_titlebar(GtkWindow* window);
+#endif
+
 #endif // CONFIG_H

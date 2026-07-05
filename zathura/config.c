@@ -12,6 +12,12 @@
 #include <girara/log.h>
 #include <glib/gi18n.h>
 
+#ifdef GDK_WINDOWING_QUARTZ
+#include <gdk/gdkquartz.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#endif
+
 #include "callbacks.h"
 #include "commands.h"
 #include "completion.h"
@@ -171,6 +177,67 @@ static void cb_window_statbusbar_changed(girara_session_t* session, const char* 
     statusbar_page_number_update(zathura);
   }
 }
+
+#ifdef GDK_WINDOWING_QUARTZ
+typedef signed char   ObjcBOOL;
+typedef unsigned long NSUInteger;
+
+/* Walk the view tree looking for a view whose class name matches. */
+static void* find_subview_by_classname(void* view, const char* name) {
+  void* subviews = ((void*(*)(void*, SEL))objc_msgSend)(view, sel_registerName("subviews"));
+  NSUInteger n   = ((NSUInteger(*)(void*, SEL))objc_msgSend)(subviews, sel_registerName("count"));
+  for (NSUInteger i = 0; i < n; i++) {
+    void* sub = ((void*(*)(void*, SEL, NSUInteger))objc_msgSend)(
+        subviews, sel_registerName("objectAtIndex:"), i);
+    if (strcmp(class_getName(object_getClass(sub)), name) == 0) {
+      return sub;
+    }
+    void* found = find_subview_by_classname(sub, name);
+    if (found) {
+      return found;
+    }
+  }
+  return NULL;
+}
+
+void zathura_apply_hide_titlebar(GtkWindow* window) {
+  if (window == NULL || !gtk_widget_get_realized(GTK_WIDGET(window))) {
+    return;
+  }
+
+  GdkWindow* gdk_win = gtk_widget_get_window(GTK_WIDGET(window));
+  if (gdk_win == NULL || !GDK_IS_QUARTZ_WINDOW(gdk_win)) {
+    return;
+  }
+
+  extern void* gdk_quartz_window_get_nswindow(GdkWindow*);
+  void* nswin = gdk_quartz_window_get_nswindow(gdk_win);
+  if (nswin == NULL) {
+    return;
+  }
+
+  /* Extend content view into title bar area (Ghostty: .fullSizeContentView) */
+  NSUInteger mask = ((NSUInteger(*)(void*, SEL))objc_msgSend)(nswin, sel_registerName("styleMask"));
+  mask |= (1UL << 15); /* NSWindowStyleMaskFullSizeContentView */
+  ((void(*)(void*, SEL, NSUInteger))objc_msgSend)(nswin, sel_registerName("setStyleMask:"), mask);
+
+  ((void(*)(void*, SEL, ObjcBOOL))objc_msgSend)(nswin, sel_registerName("setTitlebarAppearsTransparent:"), 1);
+  ((void(*)(void*, SEL, long))objc_msgSend)(nswin, sel_registerName("setTitleVisibility:"), 1L);
+
+  /* Ghostty hides the entire NSTitlebarContainerView rather than individual
+   * buttons — cleaner than hiding close/minimize/zoom one by one. */
+  void* content      = ((void*(*)(void*, SEL))objc_msgSend)(nswin, sel_registerName("contentView"));
+  void* theme_frame  = ((void*(*)(void*, SEL))objc_msgSend)(content, sel_registerName("superview"));
+  void* titlebar_ctr = find_subview_by_classname(theme_frame, "NSTitlebarContainerView");
+  if (titlebar_ctr != NULL) {
+    ((void(*)(void*, SEL, ObjcBOOL))objc_msgSend)(titlebar_ctr, sel_registerName("setHidden:"), 1);
+  }
+
+  /* Allow dragging from the resize border (the thin frame outside GDK's view).
+   * Horizontal drag there moves the window — same behaviour as Ghostty. */
+  ((void(*)(void*, SEL, ObjcBOOL))objc_msgSend)(nswin, sel_registerName("setMovableByWindowBackground:"), 1);
+}
+#endif
 
 static void cb_show_signature_info(girara_session_t* session, const char* UNUSED(name),
                                    girara_setting_type_t UNUSED(type), const void* value, void* UNUSED(data)) {
@@ -609,6 +676,10 @@ void config_load_default(zathura_t* zathura) {
   girara_setting_add(gsession, "selection-keep-highlight",   &bool_value,  BOOLEAN, false, _("Keep selection highlighted after mouse release"), NULL, NULL);
   bool_value = false;
   girara_setting_add(gsession, "show-signature-information", &bool_value,  BOOLEAN, false, _("Disable additional information for signatures embedded in the document."), cb_show_signature_info, NULL);
+#ifdef GDK_WINDOWING_QUARTZ
+  bool_value = false;
+  girara_setting_add(gsession, "hide-titlebar", &bool_value, BOOLEAN, false, _("Hide window titlebar"), NULL, NULL);
+#endif
 
   // clang-format on
   // apply some color settings that need their callbacks to run

@@ -432,6 +432,17 @@ bool zathura_init(zathura_t* zathura) {
     goto error_free;
   }
 
+#ifdef GDK_WINDOWING_QUARTZ
+  {
+    bool hide_titlebar = false;
+    girara_setting_get(zathura->ui.session, "hide-titlebar", &hide_titlebar);
+    if (hide_titlebar) {
+      gtk_widget_realize(GTK_WIDGET(zathura->ui.session->gtk.window));
+      zathura_apply_hide_titlebar(GTK_WINDOW(zathura->ui.session->gtk.window));
+    }
+  }
+#endif
+
   /* database */
   if (init_database(zathura) == false) {
     girara_error("Failed to initialize database.");
